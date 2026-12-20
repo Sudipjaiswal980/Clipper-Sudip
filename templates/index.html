@@ -1,10 +1,16 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Clipper Sudip</title>
+<title>Clipper Sudip - AI Video Clipper</title>
+
 <style>
+* {
+  box-sizing: border-box;
+}
+
 body {
   background: #101020;
   color: white;
@@ -12,6 +18,7 @@ body {
   margin: 0;
   padding: 20px;
 }
+
 .container {
   max-width: 650px;
   margin: 30px auto;
@@ -19,24 +26,59 @@ body {
   padding: 25px;
   border-radius: 20px;
 }
+
 h1 {
   color: #a78bfa;
   text-align: center;
 }
+
+p {
+  line-height: 1.5;
+}
+
 input, select, button {
   width: 100%;
   padding: 14px;
   margin: 10px 0;
   border-radius: 10px;
-  box-sizing: border-box;
+  border: none;
 }
+
+input, select {
+  background: #30304b;
+  color: white;
+}
+
 button {
   background: #7c3aed;
   color: white;
-  border: none;
   font-size: 18px;
   cursor: pointer;
 }
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+#status {
+  margin-top: 20px;
+  color: #c4b5fd;
+  overflow-wrap: anywhere;
+}
+
+.clip {
+  background: #30304b;
+  padding: 15px;
+  margin: 12px 0;
+  border-radius: 10px;
+}
+
+.clip a {
+  color: #a78bfa;
+  text-decoration: none;
+}
+
 footer {
   text-align: center;
   color: #aaa;
@@ -44,12 +86,15 @@ footer {
 }
 </style>
 </head>
+
 <body>
 <div class="container">
+
 <h1>Clipper Sudip</h1>
 <p>AI Video Clipping & Caption Generator</p>
 
-<form method="POST" enctype="multipart/form-data">
+<form id="clipForm" enctype="multipart/form-data">
+
 <label>YouTube Video URL</label>
 <input type="url" name="url"
 placeholder="Paste YouTube link">
@@ -58,31 +103,159 @@ placeholder="Paste YouTube link">
 <input type="file" name="video" accept="video/*">
 
 <label>Number of Clips</label>
-<select name="num_clips">
+<select name="count">
 <option value="5">5 Clips</option>
 <option value="10">10 Clips</option>
 </select>
 
 <label>Clip Duration</label>
-<select name="duration">
+<select name="length">
 <option value="15">15 Seconds</option>
 <option value="30">30 Seconds</option>
 <option value="60">60 Seconds</option>
 </select>
 
-<button type="submit">Generate Clips</button>
+<button type="submit" id="generateBtn">
+Generate Clips
+</button>
+
 </form>
 
-{% if clips %}
-<h2>Generated Clips</h2>
-{% for clip in clips %}
-<p>{{ clip }}</p>
-{% endfor %}
-{% endif %}
+<div id="status"></div>
+<div id="results"></div>
 
 <footer>
 Developed by Sudip Kumar Chaudhary
 </footer>
+
 </div>
+
+<script>
+const form = document.getElementById("clipForm");
+const statusBox = document.getElementById("status");
+const resultsBox = document.getElementById("results");
+const button = document.getElementById("generateBtn");
+
+form.addEventListener("submit", async function(e) {
+  e.preventDefault();
+
+  const formData = new FormData(form);
+  const url = formData.get("url");
+  const video = formData.get("video");
+
+  if (!url && (!video || !video.size)) {
+    statusBox.textContent = "Please enter a YouTube URL or upload a video.";
+    return;
+  }
+
+  if (url && video && video.size) {
+    statusBox.textContent = "Please use either a URL or an uploaded video, not both.";
+    return;
+  }
+
+  button.disabled = true;
+  statusBox.textContent = "Uploading video and starting processing...";
+  resultsBox.innerHTML = "";
+
+  try {
+    const response = await fetch("/api/jobs", {
+      method: "POST",
+      body: formData
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || data.message || "Could not start the job.");
+    }
+
+    const jobId = data.job_id || data.id;
+
+    if (!jobId) {
+      throw new Error("Job ID was not returned by the server.");
+    }
+
+    statusBox.textContent = "Job started. Processing video...";
+
+    await checkJob(jobId);
+
+  } catch (error) {
+    statusBox.textContent = "Error: " + error.message;
+    button.disabled = false;
+  }
+});
+
+async function checkJob(jobId) {
+  try {
+    const response = await fetch(
+      "/api/jobs/" + encodeURIComponent(jobId)
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Could not check job status.");
+    }
+
+    const state = data.state || data.status;
+
+    if (state === "done") {
+      statusBox.textContent = "Your clips are ready!";
+      showClips(jobId, data.clips || []);
+      button.disabled = false;
+      return;
+    }
+
+    if (state === "error") {
+      throw new Error(data.error || data.message || "Video processing failed.");
+    }
+
+    statusBox.textContent =
+      "Video processing: " + (state || "Working...");
+
+    setTimeout(() => checkJob(jobId), 3000);
+
+  } catch (error) {
+    statusBox.textContent = "Error: " + error.message;
+    button.disabled = false;
+  }
+}
+
+function showClips(jobId, clips) {
+  resultsBox.innerHTML = "";
+
+  if (!clips.length) {
+    resultsBox.textContent = "No clips were returned.";
+    return;
+  }
+
+  const heading = document.createElement("h2");
+  heading.textContent = "Generated Clips";
+  resultsBox.appendChild(heading);
+
+  clips.forEach(clip => {
+    const clipName = typeof clip === "string" ? clip : clip.name;
+
+    if (!clipName) return;
+
+    const box = document.createElement("div");
+    box.className = "clip";
+
+    const title = document.createElement("p");
+    title.textContent = clipName;
+
+    const link = document.createElement("a");
+    link.href = "/files/" + encodeURIComponent(jobId) +
+      "/" + encodeURIComponent(clipName) + "?download=1";
+    link.textContent = "Download MP4";
+    link.download = clipName;
+
+    box.appendChild(title);
+    box.appendChild(link);
+    resultsBox.appendChild(box);
+  });
+}
+</script>
+
 </body>
 </html>
